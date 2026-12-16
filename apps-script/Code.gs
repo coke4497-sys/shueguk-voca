@@ -74,12 +74,15 @@ function headerMap_(sh) {
 }
 
 /* 열린 주차 조회 (60초 캐시 — 제출마다 리포트 스크립트를 부르지 않도록) */
-function vocaStatus_() {
+function vocaStatus_(grade) {
+  // 중등/고등을 따로 켠다(2026-12-16) — 학년('고1'·'중2')을 보내 그 급의 설정을 받는다(급별 캐시 60초)
+  var g = ('' + (grade == null ? '' : grade)).trim();
   var cache = CacheService.getScriptCache();
-  var hit = cache.get('vocaStatus');
+  var ck = 'vocaStatus|' + g;
+  var hit = cache.get(ck);
   if (hit) return JSON.parse(hit);
-  var st = JSON.parse(UrlFetchApp.fetch(STATUS_URL, { muteHttpExceptions: true }).getContentText());
-  cache.put('vocaStatus', JSON.stringify(st), 60);
+  var st = JSON.parse(UrlFetchApp.fetch(STATUS_URL + '&grade=' + encodeURIComponent(g), { muteHttpExceptions: true }).getContentText());
+  cache.put(ck, JSON.stringify(st), 60);
   return st;
 }
 
@@ -143,7 +146,7 @@ function doPost(e) {
     // (test.html도 제출 시점에 같은 확인을 하지만, 확인이 실패하면 열어주므로 여기가 최종 방어선.
     //  주차 조회 자체가 실패하면 정상 제출을 잃지 않도록 받아준다.)
     try {
-      var st = vocaStatus_();
+      var st = vocaStatus_(data.grade);
       if (st && st.result === 'success') {
         if (st.open === false) return json_({ ok: false, error: 'closed' });
         if (st.week >= 1 && String(st.week) !== String(data.round || '').trim()) {

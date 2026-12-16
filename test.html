@@ -204,7 +204,8 @@ body { font-family: 'Gowun Dodum', -apple-system, BlinkMacSystemFont, sans-serif
      * 선생님이 연 주차와 주소의 주차가 다르면 응시 차단 — 지난 주차 링크·옛 화면으로
      * 예전 시험을 제출하는 것을 막는다. 확인 자체가 실패하면(순간 장애) 시험은 열어준다.
      * 티쳐스 미리보기(preview=1)는 모든 주차를 봐야 하므로 확인을 건너뛴다. */
-    var STATUS_URL = 'https://script.google.com/macros/s/AKfycbzhCncBwn-JlqXARC3wfrWUCuNHzlNK2df0bdhx-w78Xr8mzYUcIYZOJdRi9N4bHtsb/exec?action=vocaStatus';
+    // 중등/고등을 따로 켠다(2026-12-16) — 학년 코드(m1~m3=중등, h1~h3=고등)를 보내 그 급의 설정을 받는다
+    var STATUS_URL = 'https://script.google.com/macros/s/AKfycbzhCncBwn-JlqXARC3wfrWUCuNHzlNK2df0bdhx-w78Xr8mzYUcIYZOJdRi9N4bHtsb/exec?action=vocaStatus&grade=' + encodeURIComponent(gCode || '');
     if (preview) {
         loadQuiz();
     } else {
