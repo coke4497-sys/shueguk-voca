@@ -193,7 +193,7 @@ body.hide-mode .vcard:not(.revealed)::after { content: '눌러서 뜻 확인'; d
   /* ── 시작: 열린 주차 확인 ── */
   function init() {
     $('content').innerHTML = '<div class="msg">주차 정보를 불러오는 중…</div>';
-    fetch(STATUS_URL + '&t=' + Date.now(), { cache: 'no-store' })
+    fetch(STATUS_URL + '&grade=' + encodeURIComponent(g || '') + '&t=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (st) {
         if (st && st.result === 'success' && st.week >= 1) {
