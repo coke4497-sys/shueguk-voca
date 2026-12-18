@@ -96,6 +96,14 @@ body { font-family: 'Gowun Dodum', -apple-system, BlinkMacSystemFont, sans-serif
 .si-sum .si-edit { margin-left: auto; background: #EDE4F4; color: #5A4A6A; border: none; border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 700; font-family: inherit; cursor: pointer; }
 .student-info.folded .si-sum { display: flex; }
 .student-info.folded .si-title, .student-info.folded .si-row { display: none; }
+.draft-note { display: none; align-items: center; gap: 8px; background: #F3EFF8; color: #5A4A6A; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; font-size: 13px; font-weight: 700; }
+.draft-note.show { display: flex; }
+.draft-note button { margin-left: auto; background: white; color: #5A4A6A; border: none; border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 700; font-family: inherit; cursor: pointer; }
+.send-status-box.dup { background: #F3EFF8; color: #5A4A6A; border: 1.5px solid #D6C9E4; }
+.rt-box { text-align: left; margin-top: 14px; }
+.rt-box .rt-head { font-size: 14px; font-weight: 800; color: #5A4A6A; margin: 4px 0 4px; }
+.rt-box .rt-sub { font-size: 12px; color: #6A716C; margin-bottom: 10px; }
+.rt-btn { background: #EDE4F4; color: #5A4A6A; border: none; }
 .q-card.empty-hit { box-shadow: 0 0 0 3px #F2C9C1; }
 .send-status-box { font-size: 13px; font-weight: 700; padding: 12px 14px; border-radius: 10px; margin: 4px 0 10px; line-height: 1.5; }
 .send-status-box .s-ic { width: 15px; height: 15px; vertical-align: -2px; margin-right: 5px; }
@@ -145,6 +153,8 @@ body { font-family: 'Gowun Dodum', -apple-system, BlinkMacSystemFont, sans-serif
                 <div class="si-field"><label for="si-phone">부모님 전화번호 뒤 4자리</label><input type="text" id="si-phone" inputmode="numeric" maxlength="4" placeholder="0000" autocomplete="off"></div>
             </div>
         </div>
+
+        <div class="draft-note" id="draft-note"><span id="draft-txt"></span><button type="button" id="draft-clear">지우고 처음부터</button></div>
 
         <div class="progress-bar">
             <span class="lbl">입력: <span class="filled" id="filled-count">0</span> / <span id="total-count">0</span></span>
@@ -284,6 +294,17 @@ body { font-family: 'Gowun Dodum', -apple-system, BlinkMacSystemFont, sans-serif
         buildStudy(data.study || {});
         buildQuestions();
         attachListeners();
+        var restored = restoreDraft();
+        draftOn = true;
+        updateProgress();
+        if (restored) {
+            $('draft-txt').textContent = '이 기기에서 풀던 답 ' + restored + '개를 이어서 채워 두었어요.';
+            $('draft-note').classList.add('show');
+        }
+        $('draft-clear').addEventListener('click', function() {
+            if (!confirm('채워 둔 답을 모두 지우고 처음부터 풀까요?')) return;
+            dropDraft(); location.reload();
+        });
 
         // 학습 카드가 없는 회차(종합 문제 등)는 테스트 모드로 바로 시작
         if ($('study-section').classList.contains('hidden')) {
@@ -394,6 +415,44 @@ body { font-family: 'Gowun Dodum', -apple-system, BlinkMacSystemFont, sans-serif
         });
         $('bar-filled').textContent = filled;
         $('filled-count').textContent = filled;
+        saveDraft();
+    }
+
+    /* ===== 풀던 답 이어 풀기 (2026-12-18 개선안 5) =====
+     * 답을 고를 때마다 이 기기(localStorage)에 남겨 두고, 같은 학년·주차를 다시 열면 채워 준다.
+     * 제출하면 지운다. 14일 지난 것·미리보기는 쓰지 않는다. 다른 기기로는 이어지지 않는다. */
+    var DRAFT_KEY = 'voca_draft_v1|' + gCode + '|' + week, draftOn = false;
+    function saveDraft() {
+        if (!draftOn || submitted || preview) return;
+        var tx = {}, any = false;
+        QUESTIONS.forEach(function(q, i) {
+            if (q.type !== 'ox' && q.type !== 'choice') { var inp = $('input-' + i); if (inp && inp.value) { tx[i] = inp.value; any = true; } }
+        });
+        if (Object.keys(oxChoice).length || Object.keys(choiceSel).length) any = true;
+        try {
+            if (any) localStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now(), ox: oxChoice, ch: choiceSel, tx: tx }));
+            else localStorage.removeItem(DRAFT_KEY);
+        } catch (e) {}
+    }
+    function dropDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch (e) {} }
+    function restoreDraft() {
+        if (preview) return 0;
+        var d; try { d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch (e) { d = null; }
+        if (!d || !d.at || Date.now() - d.at > 14 * 864e5) { dropDraft(); return 0; }
+        var n = 0;
+        QUESTIONS.forEach(function(q, i) {
+            var card = $('card-' + i);
+            if (q.type === 'ox' && d.ox && d.ox[i]) {
+                oxChoice[i] = d.ox[i]; n++;
+                card.querySelectorAll('.ox-label').forEach(function(x) { x.classList.toggle('active', x.getAttribute('data-ox') === d.ox[i]); });
+            } else if (q.type === 'choice' && d.ch && d.ch[i]) {
+                choiceSel[i] = d.ch[i]; n++;
+                card.querySelectorAll('.opt-label').forEach(function(x) { x.classList.toggle('active', x.getAttribute('data-opt') === d.ch[i]); });
+            } else if (d.tx && d.tx[i] != null) {
+                var inp = $('input-' + i); if (inp) { inp.value = d.tx[i]; n++; }
+            }
+        });
+        return n;
     }
 
     function attachListeners() {
@@ -493,43 +552,53 @@ body { font-family: 'Gowun Dodum', -apple-system, BlinkMacSystemFont, sans-serif
         return out;
     }
 
+    /* 한 문항 채점 — 제출과 틀린 문항 다시 풀기가 함께 쓴다 */
+    function judge(q, ans) {
+        if (q.type === 'ox') return ans === q.answer;
+        if (q.type === 'choice') return ans === ('' + q.answer);
+        var user = normalize(ans);
+        var accept = (q.answers && q.answers.length) ? q.answers : [q.answer];
+        if (!user) return false;
+        if (accept.some(function(a) { return normalize(a) === user; })) return true;
+        if (q.contains && user.indexOf(normalize(q.contains)) !== -1) return true;
+        /* 반점으로 구분된 복수 정답(예: "꿩, 알")은 키워드가 모두 들어 있으면 정답
+           — 순서·구분자·앞뒤 말("꿩 먹고 알 먹기")과 무관하게 인정 */
+        return accept.some(function(a) {
+            var groups = ('' + (a == null ? '' : a)).split(/[,，]/).map(normalize).filter(function(g) { return g; });
+            if (groups.length < 2) return false;
+            return groups.every(function(g) { return user.indexOf(g) !== -1; });
+        });
+    }
+
+    var WRONG = [];
+
     function doSubmit(sName, sSchool, sGrade, sPhone) {
         if (submitted) return;
         submitted = true;
+        dropDraft();
         var score = 0, details = [];
+        WRONG = [];
 
         QUESTIONS.forEach(function(q, i) {
             var card = $('card-' + i), fb = $('feedback-' + i), qNum = q.num;
             var isCorrect = false;
             if (q.type === 'ox') {
                 var choice = oxChoice[i] || null;
-                isCorrect = (choice === q.answer);
+                isCorrect = judge(q, choice);
                 card.querySelectorAll('.ox-label').forEach(function(x) { x.style.pointerEvents = 'none'; });
                 fb.className = 'feedback show ' + (isCorrect ? 'correct' : 'wrong');
                 fb.innerHTML = '<b>' + (isCorrect ? '✓' : '✗') + ' 정답 ' + esc(q.answer) + '</b> ' + esc(q.explanation || '');
                 details.push(qNum + '. ' + (isCorrect ? '✓ ' : '✗ ') + (choice || '(미선택)') + (isCorrect ? '' : ' → 정답: ' + q.answer));
             } else if (q.type === 'choice') {
                 var sel = choiceSel[i] || null;
-                isCorrect = (sel === ('' + q.answer));
+                isCorrect = judge(q, sel);
                 card.querySelectorAll('.opt-label').forEach(function(x) { x.style.pointerEvents = 'none'; });
                 fb.className = 'feedback show ' + (isCorrect ? 'correct' : 'wrong');
                 fb.innerHTML = '<b>' + (isCorrect ? '✓' : '✗') + ' 정답 ' + circ(q.answer) + '</b> ' + esc(q.explanation || '');
                 details.push(qNum + '. ' + (isCorrect ? '✓ ' : '✗ ') + (sel ? circ(sel) : '(미선택)') + (isCorrect ? '' : ' → 정답: ' + circ(q.answer)));
             } else {
                 var inp = $('input-' + i);
-                var user = normalize(inp.value);
-                var accept = (q.answers && q.answers.length) ? q.answers : [q.answer];
-                isCorrect = !!user && accept.some(function(a) { return normalize(a) === user; });
-                if (!isCorrect && q.contains && user.indexOf(normalize(q.contains)) !== -1) isCorrect = true;
-                /* 반점으로 구분된 복수 정답(예: "꿩, 알")은 키워드가 모두 들어 있으면 정답
-                   — 순서·구분자·앞뒤 말("꿩 먹고 알 먹기")과 무관하게 인정 */
-                if (!isCorrect && user) {
-                    isCorrect = accept.some(function(a) {
-                        var groups = ('' + (a == null ? '' : a)).split(/[,，]/).map(normalize).filter(function(g) { return g; });
-                        if (groups.length < 2) return false;
-                        return groups.every(function(g) { return user.indexOf(g) !== -1; });
-                    });
-                }
+                isCorrect = judge(q, inp.value);
                 inp.disabled = true;
                 fb.className = 'feedback show ' + (isCorrect ? 'correct' : 'wrong');
                 if (isCorrect) {
@@ -542,7 +611,7 @@ body { font-family: 'Gowun Dodum', -apple-system, BlinkMacSystemFont, sans-serif
                 }
             }
             card.className = 'q-card ' + (isCorrect ? 'correct' : 'wrong');
-            if (isCorrect) score++;
+            if (isCorrect) score++; else WRONG.push(i);
         });
 
         var pct = Math.round((score / TOTAL) * 100), msg;
@@ -558,6 +627,8 @@ body { font-family: 'Gowun Dodum', -apple-system, BlinkMacSystemFont, sans-serif
             '<div class="msg">' + msg + '</div>' +
             '<div id="send-status" class="send-status-box sending">' + IC.send + '선생님께 결과 전송 중…</div>' +
             '<button type="button" id="retry-btn" class="send-btn" style="display:none;">다시 전송하기</button>' +
+            (WRONG.length ? '<br><button type="button" id="rt-start" class="send-btn rt-btn">틀린 ' + WRONG.length + '문항 다시 풀기</button>' : '') +
+            '<div class="rt-box" id="rt-box"></div>' +
             '<br><button type="button" class="send-btn reset" onclick="location.reload()">처음부터 다시</button>';
         finalEl.className = 'final show';
 
@@ -568,10 +639,80 @@ body { font-family: 'Gowun Dodum', -apple-system, BlinkMacSystemFont, sans-serif
         sendResult(payload);
         var retryBtn = $('retry-btn');
         if (retryBtn) retryBtn.addEventListener('click', function() { sendResult(payload); });
+        if ($('rt-start')) $('rt-start').addEventListener('click', function() { rtStart(WRONG.slice()); });
 
         $('result-display').innerHTML = '<span class="filled">맞힌 개수: ' + score + ' / ' + TOTAL + '</span>';
         $('submit-bar').style.display = 'none';
         setTimeout(function() { finalEl.scrollIntoView({ block: 'center' }); }, 300);
+    }
+
+    /* ===== 틀린 문항 다시 풀기 (2026-12-18 개선안 6) =====
+     * 결과 아래에서 틀린 문항만 다시 푼다. 연습이라 기록·점수는 그대로이고 서버에 보내지 않는다.
+     * 채점은 제출과 같은 judge. 또 틀린 문항이 있으면 그것만 다시. */
+    var RT = { list: [], ans: {} };
+    function rtStart(list) {
+        RT.list = list; RT.ans = {};
+        var box = $('rt-box');
+        var h = '<div class="rt-head">틀린 문항 다시 풀기 · ' + list.length + '문항</div>' +
+            '<div class="rt-sub">연습이라 점수와 제출 기록은 바뀌지 않아요.</div>';
+        list.forEach(function(i) {
+            var q = QUESTIONS[i];
+            h += '<div class="q-card" id="rt-card-' + i + '"><div><span class="q-num">' + esc(pad2(q.num)) + '</span>' +
+                (q.chosung ? '<span class="chosung">' + esc(q.chosung) + '</span>' : '') + '</div>' +
+                '<div class="q-stem">' + esc(q.stem) + '</div>' +
+                (q.example ? '<div class="q-example">' + blankify(q.example) + '</div>' : '');
+            if (q.type === 'ox') {
+                h += '<div class="ox-buttons"><div class="ox-label" data-rt="' + i + '" data-v="O">O</div><div class="ox-label" data-rt="' + i + '" data-v="X">X</div></div>';
+            } else if (q.type === 'choice') {
+                h += '<div class="opt-buttons">' + (q.options || []).map(function(opt, oi) {
+                    return '<div class="opt-label" data-rt="' + i + '" data-v="' + (oi + 1) + '"><span class="opt-num">' + circ(oi + 1) + '</span>' + esc(opt) + '</div>';
+                }).join('') + '</div>';
+            } else {
+                h += '<input type="text" class="answer-input" id="rt-in-' + i + '" placeholder="답을 입력하세요" autocomplete="off" autocorrect="off" autocapitalize="off">';
+            }
+            h += '<div class="feedback" id="rt-fb-' + i + '"></div></div>';
+        });
+        h += '<div style="text-align:center"><button type="button" class="send-btn rt-btn" id="rt-check">다시 채점하기</button></div>';
+        box.innerHTML = h;
+        if ($('rt-start')) $('rt-start').style.display = 'none';
+        box.querySelectorAll('[data-rt]').forEach(function(b) {
+            b.addEventListener('click', function() {
+                var i = b.getAttribute('data-rt');
+                if (RT.done) return;
+                RT.ans[i] = b.getAttribute('data-v');
+                b.parentNode.querySelectorAll('[data-rt]').forEach(function(x) { x.classList.toggle('active', x === b); });
+            });
+        });
+        RT.done = false;
+        $('rt-check').addEventListener('click', rtCheck);
+        box.scrollIntoView({ block: 'start' });
+    }
+    function rtCheck() {
+        if (RT.done) return;
+        RT.done = true;
+        var again = [];
+        RT.list.forEach(function(i) {
+            var q = QUESTIONS[i], inp = $('rt-in-' + i);
+            var ans = inp ? inp.value : (RT.ans[i] || '');
+            var ok = judge(q, ans);
+            if (inp) inp.disabled = true;
+            if (!ok) again.push(i);
+            $('rt-card-' + i).className = 'q-card ' + (ok ? 'correct' : 'wrong');
+            var key = q.type === 'choice' ? circ(q.answer) : esc(q.answer);
+            var fb = $('rt-fb-' + i);
+            fb.className = 'feedback show ' + (ok ? 'correct' : 'wrong');
+            fb.innerHTML = ok ? '<b>✓ 정답</b> 이번엔 맞혔어요!' : '<b>✗ 정답 ' + key + '</b> ' + esc(q.explanation || '');
+        });
+        var btn = $('rt-check');
+        if (again.length) {
+            btn.textContent = '아직 틀린 ' + again.length + '문항 다시 풀기';
+            btn.onclick = function() { rtStart(again); };
+            RT.done = true;
+            btn.removeEventListener('click', rtCheck);
+        } else {
+            btn.textContent = '모두 맞혔어요! 수고했어요';
+            btn.disabled = true;
+        }
     }
 
     /* 제출의 원본은 수파베이스(voca_results)다 — 2026-08-26, 021 마이그레이션.
@@ -612,7 +753,11 @@ body { font-family: 'Gowun Dodum', -apple-system, BlinkMacSystemFont, sans-serif
             body: JSON.stringify({ p: payload })
         }).then(function(r) { if (!r.ok) throw new Error('voca_submit ' + r.status); return r.json(); })
           .then(function(res) {
-            if (res && res.ok) {
+            if (res && res.ok && res.dup) {
+                /* 같은 주차를 이미 냈다(122) — 처음 기록이 남고 이번 풀이는 연습. 시트 사본도 보내지 않는다 */
+                var f = res.first || {};
+                if (box) { box.className = 'send-status-box dup'; box.innerHTML = IC.check + '이미 제출한 주차예요. 처음 낸 점수' + (f.score ? '(<b>' + esc(f.score) + '</b>)' : '') + '가 기록돼 있고, 이번 풀이는 연습으로만 남아요.'; }
+            } else if (res && res.ok) {
                 sheetCopy();
                 if (box) { box.className = 'send-status-box done'; box.innerHTML = IC.check + '선생님께 결과가 전송되었어요!'; }
             } else if (res && res.error === 'wrong_week') {
