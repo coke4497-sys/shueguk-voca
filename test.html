@@ -90,6 +90,13 @@ body { font-family: 'Gowun Dodum', -apple-system, BlinkMacSystemFont, sans-serif
 .si-field label { display: block; font-size: 11px; font-weight: 700; color: #6A716C; margin-bottom: 3px; }
 .si-field input, .si-field select { width: 100%; padding: 10px; font-size: 14px; font-family: inherit; font-weight: 700; border: 2px solid #E8EAE7; border-radius: 9px; outline: none; color: #2C2F2D; background: white; -webkit-appearance: none; }
 .si-field input:focus, .si-field select:focus { border-color: #A6C1BB; }
+/* 학생 페이지에서 넘어와 정보가 다 있으면 한 줄로 접는다(2026-12-18) */
+.si-sum { display: none; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: #2C2F2D; }
+.si-sum .si-ok { color: #3E9B74; font-size: 12px; font-weight: 700; }
+.si-sum .si-edit { margin-left: auto; background: #EDE4F4; color: #5A4A6A; border: none; border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 700; font-family: inherit; cursor: pointer; }
+.student-info.folded .si-sum { display: flex; }
+.student-info.folded .si-title, .student-info.folded .si-row { display: none; }
+.q-card.empty-hit { box-shadow: 0 0 0 3px #F2C9C1; }
 .send-status-box { font-size: 13px; font-weight: 700; padding: 12px 14px; border-radius: 10px; margin: 4px 0 10px; line-height: 1.5; }
 .send-status-box .s-ic { width: 15px; height: 15px; vertical-align: -2px; margin-right: 5px; }
 .send-status-box.sending { background: #F4F5F3; color: #6A716C; border: 1.5px solid #E8EAE7; }
@@ -127,6 +134,7 @@ body { font-family: 'Gowun Dodum', -apple-system, BlinkMacSystemFont, sans-serif
     <!-- 테스트 모드 -->
     <div class="test-section hidden" id="test-section">
         <div class="student-info">
+            <div class="si-sum" id="si-sum"><span id="si-sum-txt"></span><span class="si-ok">학생 페이지에서 확인됨</span><button type="button" class="si-edit" id="si-edit">수정</button></div>
             <div class="si-title">학생 정보<span class="req">* 제출 전 꼭 입력해 주세요</span></div>
             <div class="si-row">
                 <div class="si-field"><label for="si-name">이름</label><input type="text" id="si-name" placeholder="홍길동" autocomplete="off"></div>
@@ -264,6 +272,14 @@ body { font-family: 'Gowun Dodum', -apple-system, BlinkMacSystemFont, sans-serif
         if (pName) $('si-name').value = pName;
         if (pSchool) $('si-school').value = pSchool;
         if (pPhone.length === 4) $('si-phone').value = pPhone;
+        /* 학생 페이지 카드로 들어와 이름·학교·번호가 다 있으면 입력칸을 접고 한 줄로 보여 준다
+         * — 손으로 고치다 표기가 달라져 기록이 갈리는 일을 막는다(2026-12-18 원장님 개선안 2).
+         * 주소로 직접 들어온 학생은 종전대로 칸을 펼친다. [수정]으로 펼칠 수 있다. */
+        if (pName && pSchool && pPhone.length === 4) {
+            $('si-sum-txt').textContent = pName + ' · ' + pSchool + ' · ' + (gradeSel.value || GRADE_LABEL);
+            $('si-sum').parentNode.classList.add('folded');
+        }
+        $('si-edit').addEventListener('click', function() { $('si-sum').parentNode.classList.remove('folded'); $('si-name').focus(); });
 
         buildStudy(data.study || {});
         buildQuestions();
@@ -443,32 +459,38 @@ body { font-family: 'Gowun Dodum', -apple-system, BlinkMacSystemFont, sans-serif
         var sPhone = ($('si-phone').value || '').trim();
         if (!sName || !sSchool || !sGrade || !/^[0-9]{4}$/.test(sPhone)) {
             alert('제출 전에 이름·학교·학년·부모님 전화번호 뒤 4자리(숫자 4자리)를 모두 입력해 주세요!');
+            $('si-sum').parentNode.classList.remove('folded');
             $('si-name').scrollIntoView({ block: 'center' });
             return;
         }
-        /* 제출 시점에 열린 주차 재확인 — 페이지를 미리 열어뒀다가 주차가 바뀐 뒤
-         * 지난 주차를 제출하는 것을 막는다. 확인 실패(순간 장애) 시엔 받아준다. */
-        var btn = $('submit-btn');
-        btn.disabled = true; btn.textContent = '확인 중…';
-        fetch(STATUS_URL + '&t=' + Date.now(), { cache: 'no-store' })
-            .then(function(r) { return r.json(); })
-            .then(function(st) {
-                if (st && st.result === 'success') {
-                    if (st.open === false) { blockSubmit('지금은 어휘 테스트를 운영하지 않아요.\n선생님 안내를 기다려주세요.'); return; }
-                    if (st.week >= 1 && String(st.week) !== String(week)) {
-                        blockSubmit('지금은 ' + st.week + '주차 어휘 테스트만 제출할 수 있어요.\n개인 페이지의 어휘 카드에서 다시 들어와 주세요.');
-                        return;
-                    }
+        /* 빈 문항이 있으면 한 번 묻는다(2026-12-18 개선안 4). 취소하면 첫 빈 문항으로 데려간다. */
+        var empty = emptyQs();
+        if (empty.length) {
+            if (!confirm(empty.length + '문항이 비어 있어요.\n빈 문항은 틀린 것으로 처리됩니다. 그래도 제출할까요?')) {
+                var c = $('card-' + empty[0]);
+                if (c) {
+                    c.scrollIntoView({ block: 'center' });
+                    c.classList.add('empty-hit');
+                    setTimeout(function() { c.classList.remove('empty-hit'); }, 1600);
+                    var inp = $('input-' + empty[0]); if (inp) inp.focus();
                 }
-                doSubmit(sName, sSchool, sGrade, sPhone);
-            })
-            .catch(function() { doSubmit(sName, sSchool, sGrade, sPhone); });
+                return;
+            }
+        }
+        /* 제출 전 앱스스크립트 열린 주차 확인(1~5초)은 뺐다(2026-12-18 개선안 1) — 수파베이스
+         * voca_submit 이 같은 판정(wrong_week·closed)을 0.3초 안에 하고 학생에게 알린다.
+         * 페이지를 열 때의 확인은 그대로 둔다. */
+        doSubmit(sName, sSchool, sGrade, sPhone);
     }
 
-    function blockSubmit(msg) {
-        var btn = $('submit-btn');
-        btn.disabled = false; btn.textContent = '전체 제출';
-        alert(msg);
+    function emptyQs() {
+        var out = [];
+        QUESTIONS.forEach(function(q, i) {
+            if (q.type === 'ox') { if (!oxChoice[i]) out.push(i); }
+            else if (q.type === 'choice') { if (!choiceSel[i]) out.push(i); }
+            else { var inp = $('input-' + i); if (!inp || !inp.value.trim()) out.push(i); }
+        });
+        return out;
     }
 
     function doSubmit(sName, sSchool, sGrade, sPhone) {
